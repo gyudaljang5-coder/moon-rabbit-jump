@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>달토끼 점프</title>
+<meta name="theme-color" content="#0e1230">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 장난스럽고 따뜻한 밤의 동화
+   IDEA: 달까지 구름을 밟고 올라가는 옛이야기 속 달토끼
+   PICTURE: 게임 화면 자체 — 밤하늘, 구름 발판, 큰 보름달
+   COLOUR and TYPE: 남색 밤 #141a3d, 달빛 노랑 #ffd86b, 분홍 귀 #ff9db5 / Jua + Gowun Dodum
+   LAYOUT: 작은 제목, 그 아래 세로형 게임판이 화면 중앙을 채움 */
+:root{color-scheme:dark;--bg:#0e1230;--ink:#f3f0ff;--moon:#ffd86b;--pink:#ff9db5;--sub:#a9a8d6}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(120% 80% at 50% 0%,#232b66 0%,var(--bg) 60%);color:var(--ink);font:16px/1.55 "Gowun Dodum",system-ui,sans-serif;min-height:100vh;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{text-align:center;padding:18px 16px 6px}
+h1{font:400 clamp(32px,6vw,44px)/1.05 "Jua",sans-serif;margin:0;color:var(--moon);text-wrap:balance}
+header p{margin:6px 0 0;color:var(--sub);font-size:15px}
+.wrap{display:flex;justify-content:center;padding:10px 12px 24px}
+.board{position:relative;width:min(420px,100%);aspect-ratio:9/14;max-height:78vh;border-radius:22px;overflow:hidden;box-shadow:0 0 0 3px #2d3577,0 20px 60px #0008;background:#141a3d;touch-action:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud{position:absolute;top:12px;left:14px;right:14px;display:flex;justify-content:space-between;font:400 22px "Jua",sans-serif;pointer-events:none;text-shadow:0 2px 0 #0006}
+.hud small{font-size:14px;color:var(--sub);display:block;line-height:1}
+.hud .r{text-align:right}
+.ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#0e1230b8;backdrop-filter:blur(2px);text-align:center;padding:24px}
+.ov[hidden]{display:none}
+.ov h2{font:400 36px/1.1 "Jua",sans-serif;margin:0;color:var(--moon)}
+.ov p{margin:0;max-width:30ch;color:#dcdaf5}
+.btn{font:400 22px "Jua",sans-serif;min-height:52px;padding:8px 34px;border:0;border-radius:999px;background:var(--moon);color:#2a2153;cursor:pointer;box-shadow:0 5px 0 #c9a23e}
+.btn:active{transform:translateY(3px);box-shadow:0 2px 0 #c9a23e}
+.btn:focus-visible{outline:3px solid var(--pink);outline-offset:3px}
+.keys{font-size:14px;color:var(--sub)}
+.pad{position:absolute;bottom:0;width:50%;height:40%;}
+.pad.l{left:0}.pad.r{right:0}
+footer{text-align:center;color:var(--sub);font-size:14px;padding:0 16px 24px}
+</style>
+<header>
+  <h1>달토끼 점프</h1>
+  <p>구름을 밟고 달까지 올라가요. 별을 모으면 보너스 점수!</p>
+</header>
+<div class="wrap">
+  <div class="board" id="board">
+    <canvas id="cv"></canvas>
+    <div class="hud"><div><small>점수</small><span id="sc">0</span></div><div class="r"><small>최고</small><span id="hi">0</span></div></div>
+    <div class="pad l" id="pl"></div><div class="pad r" id="pr"></div>
+    <div class="ov" id="ov">
+      <h2 id="ovT">달토끼 점프</h2>
+      <p id="ovP">토끼는 저절로 뛰어요. 좌우로만 움직여 구름을 밟아 주세요.</p>
+      <button class="btn" id="go">시작하기</button>
+      <div class="keys">← → 방향키 · A / D · 화면 왼쪽/오른쪽 터치</div>
+    </div>
+  </div>
+</div>
+<footer>흰 구름은 안전, 분홍 구름은 움직이고, 회색 구름은 한 번 밟으면 부서져요. 초록 당근 구름은 높이 튕겨 줘요.</footer>
+<script>
+{
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d'),board=document.getElementById('board');
+const scEl=document.getElementById('sc'),hiEl=document.getElementById('hi'),ov=document.getElementById('ov'),ovT=document.getElementById('ovT'),ovP=document.getElementById('ovP'),go=document.getElementById('go');
+const W=360,H=560;let dpr=1;
+function fit(){dpr=Math.min(2,window.devicePixelRatio||1);const r=board.getBoundingClientRect();cv.width=r.width*dpr;cv.height=r.height*dpr}
+const ro=new ResizeObserver(fit);ro.observe(board);
+let best=0;try{best=+localStorage.getItem('moonRabbitBest')||0}catch(e){}
+hiEl.textContent=best;
+
+const stars=[...Array(70)].map(()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.4+.3,t:Math.random()*6}));
+let P,plats,items,parts,cam,score,bonus,maxH,state='menu',keys={l:false,r:false},last=0,shake=0;
+
+function mkPlat(y,diff){
+  const rnd=Math.random();let type='n';
+  if(rnd<.06+diff*.04)type='s';
+  else if(rnd<.22+diff*.15)type='m';
+  else if(rnd<.32+diff*.2)type='b';
+  const w=type==='s'?62:70-Math.min(18,diff*18);
+  return{x:Math.random()*(W-w),y,w,h:16,type,vx:type==='m'?(Math.random()<.5?-1:1)*(1+diff*1.6):0,dead:false,fall:0};
+}
+function reset(){
+  P={x:W/2-18,y:H-120,vx:0,vy:-11,w:36,h:40,face:1,squash:0};
+  plats=[{x:W/2-40,y:H-60,w:80,h:16,type:'n',vx:0,dead:false,fall:0}];
+  items=[];parts=[];cam=0;score=0;bonus=0;maxH=0;
+  let y=H-60;while(y>-H){y-=60+Math.random()*30;plats.push(mkPlat(y,0))}
+}
+function start(){reset();state='play';ov.hidden=true;last=performance.now()}
+go.addEventListener('click',start);
+
+addEventListener('keydown',e=>{
+  if(['ArrowLeft','a','A'].includes(e.key))keys.l=true;
+  if(['ArrowRight','d','D'].includes(e.key))keys.r=true;
+  if((e.key===' '||e.key==='Enter')&&state!=='play'){e.preventDefault();start()}
+  if(e.key.startsWith('Arrow'))e.preventDefault();
+});
+addEventListener('keyup',e=>{
+  if(['ArrowLeft','a','A'].includes(e.key))keys.l=false;
+  if(['ArrowRight','d','D'].includes(e.key))keys.r=false;
+});
+for(const [id,k] of [['pl','l'],['pr','r']]){
+  const el=document.getElementById(id);
+  el.addEventListener('pointerdown',e=>{keys[k]=true;el.setPointerCapture(e.pointerId)});
+  for(const ev of ['pointerup','pointercancel','pointerleave'])el.addEventListener(ev,()=>keys[k]=false);
+}
+
+function burst(x,y,c,n){for(let i=0;i<n;i++)parts.push({x,y,vx:(Math.random()-.5)*5,vy:(Math.random()-.8)*4,life:1,c})}
+
+function update(dt){
+  const diff=Math.min(1,maxH/9000);
+  const acc=.9;
+  if(keys.l){P.vx-=acc;P.face=-1}
+  if(keys.r){P.vx+=acc;P.face=1}
+  P.vx*=.86;P.vx=Math.max(-7,Math.min(7,P.vx));
+  P.x+=P.vx*dt;P.vy+=.42*dt;P.y+=P.vy*dt;
+  if(P.x>W)P.x=-P.w;if(P.x<-P.w)P.x=W;
+  P.squash*=.85;
+  for(const p of plats){
+    if(p.type==='m'){p.x+=p.vx*dt;if(p.x<0||p.x+p.w>W)p.vx*=-1}
+    if(p.dead){p.fall+=.5*dt;p.y+=p.fall*dt;continue}
+    if(P.vy>0&&P.x+P.w-8>p.x&&P.x+8<p.x+p.w&&P.y+P.h>p.y&&P.y+P.h-P.vy*dt-2<=p.y){
+      if(p.type==='b'){p.dead=true;burst(p.x+p.w/2,p.y,'#c7c9de',10);continue}
+      P.y=p.y-P.h;P.vy=p.type==='s'?-19:-11.5;P.squash=1;
+      burst(P.x+P.w/2,p.y,p.type==='s'?'#8ee39a':'#ffffff',p.type==='s'?14:5);
+      if(p.type==='s')shake=8;
+    }
+  }
+  for(const it of items){
+    if(!it.got&&Math.abs(P.x+P.w/2-it.x)<24&&Math.abs(P.y+P.h/2-it.y)<26){it.got=true;bonus+=50;burst(it.x,it.y,'#ffd86b',16)}
+  }
+  const target=P.y-H*.42;if(target<cam)cam=target;
+  maxH=Math.max(maxH,-cam);
+  score=Math.floor(maxH/10)+bonus;scEl.textContent=score;
+  let top=Math.min(...plats.map(p=>p.y));
+  while(top>cam-80){
+    top-=58+Math.random()*(28+diff*40);
+    const p=mkPlat(top,diff);plats.push(p);
+    if(Math.random()<.18&&p.type!=='b')items.push({x:p.x+p.w/2,y:p.y-34,got:false,t:Math.random()*6});
+  }
+  plats=plats.filter(p=>p.y<cam+H+60);items=items.filter(i=>i.y<cam+H+60&&!i.got);
+  for(const q of parts){q.x+=q.vx*dt;q.y+=q.vy*dt;q.vy+=.2*dt;q.life-=.03*dt}
+  parts=parts.filter(q=>q.life>0);
+  if(P.y>cam+H+40)over();
+}
+function over(){
+  state='over';
+  let nb=false;if(score>best){best=score;nb=true;try{localStorage.setItem('moonRabbitBest',best)}catch(e){}}
+  hiEl.textContent=best;
+  ovT.textContent=nb?'새 최고 기록!':'아이고, 떨어졌어요';
+  ovP.textContent=`점수 ${score}점 (높이 ${Math.floor(maxH/10)} + 별 ${bonus}). ${nb?'달에 한 걸음 더 가까워졌어요!':'최고 기록은 '+best+'점이에요.'}`;
+  go.textContent='다시 하기';ov.hidden=false;
+}
+
+function cloud(x,y,w,c,shade){
+  ctx.fillStyle=shade;rr(x,y+5,w,13,8);
+  ctx.fillStyle=c;rr(x,y,w,13,8);
+  ctx.beginPath();ctx.arc(x+w*.3,y+2,9,0,7);ctx.arc(x+w*.62,y,11,0,7);ctx.fill();
+  ctx.fillStyle='#ffffff66';ctx.beginPath();ctx.arc(x+w*.6,y-4,4,0,7);ctx.fill();
+}
+function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+
+function rabbit(x,y,face,sq,vy){
+  const s=1+sq*.18,t=1-sq*.15;
+  ctx.save();ctx.translate(x+18,y+40);ctx.scale(face*s,t);
+  const ear=vy<0?-4:3;
+  ctx.fillStyle='#000a';ctx.beginPath();ctx.ellipse(0,0,14,3,0,0,7);ctx.fill();
+  // ears
+  for(const ex of [-7,5]){ctx.save();ctx.translate(ex,-30);ctx.rotate((ex<0?-.18:.12)+ear*.02);
+    ctx.fillStyle='#fff';rr(-5,-24,10,26,5);ctx.fillStyle='#ff9db5';rr(-2.5,-20,5,18,3);ctx.restore()}
+  // body
+  ctx.fillStyle='#f4f1ff';ctx.beginPath();ctx.ellipse(0,-14,15,14,0,0,7);ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(2,-29,13,11,0,0,7);ctx.fill();
+  ctx.fillStyle='#dcd6f5';ctx.beginPath();ctx.ellipse(-4,-6,10,6,0,0,7);ctx.fill();
+  // tail
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-14,-12,5,0,7);ctx.fill();
+  // face
+  ctx.fillStyle='#2a2153';ctx.beginPath();ctx.arc(7,-31,2.2,0,7);ctx.fill();
+  ctx.fillStyle='#ff9db5';ctx.beginPath();ctx.arc(13,-27,2,0,7);ctx.fill();
+  ctx.fillStyle='#ffb8c966';ctx.beginPath();ctx.arc(5,-25,3,0,7);ctx.fill();
+  // feet
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(6,-1,7,3.5,0,0,7);ctx.ellipse(-6,-1,6,3,0,0,7);ctx.fill();
+  ctx.restore();
+}
+function starShape(x,y,r,rot){
+  ctx.beginPath();for(let i=0;i<10;i++){const a=rot+i*Math.PI/5,rad=i%2?r*.45:r;ctx.lineTo(x+Math.cos(a)*rad,y+Math.sin(a)*rad)}ctx.closePath();ctx.fill();
+}
+
+function draw(t){
+  const bw=cv.width,bh=cv.height,sc=Math.max(bw/W,bh/H);
+  ctx.setTransform(1,0,0,1,0,0);
+  const h=Math.min(1,maxH/12000);
+  const g=ctx.createLinearGradient(0,0,0,bh);
+  g.addColorStop(0,`hsl(${235-h*15},55%,${14-h*6}%)`);g.addColorStop(1,`hsl(${250-h*30},45%,${24-h*10}%)`);
+  ctx.fillStyle=g;ctx.fillRect(0,0,bw,bh);
+  const sx=shake?(Math.random()-.5)*shake:0;shake*=.85;if(shake<.3)shake=0;
+  ctx.setTransform(sc,0,0,sc,(bw-W*sc)/2+sx*sc,(bh-H*sc)/2);
+  for(const s of stars){
+    const y=((s.y-cam*.15)%H+H)%H;ctx.globalAlpha=.4+.6*Math.abs(Math.sin(t/900+s.t));
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(s.x,y,s.r,0,7);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  // moon grows as you climb
+  const mr=46+h*70,my=90-h*10;
+  const mg=ctx.createRadialGradient(W-80,my,mr*.2,W-80,my,mr*2.4);mg.addColorStop(0,'#ffd86b55');mg.addColorStop(1,'#ffd86b00');
+  ctx.fillStyle=mg;ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#ffe9a3';ctx.beginPath();ctx.arc(W-80,my,mr,0,7);ctx.fill();
+  ctx.fillStyle='#f2d176';for(const [a,b,r] of [[-.3,-.2,.18],[.25,.15,.13],[-.1,.35,.1]]){ctx.beginPath();ctx.arc(W-80+a*mr,my+b*mr,r*mr,0,7);ctx.fill()}
+  ctx.save();ctx.translate(0,-cam);
+  for(const p of plats){
+    const c={n:['#ffffff','#b9bde6'],m:['#ffc2d1','#d88aa3'],b:['#9a9cba','#6e7092'],s:['#a8f0b2','#5fb876']}[p.type];
+    ctx.globalAlpha=p.dead?Math.max(0,1-p.fall/12):1;
+    cloud(p.x,p.y,p.w,c[0],c[1]);
+    if(p.type==='b'&&!p.dead){ctx.strokeStyle='#5a5c7a';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(p.x+p.w*.45,p.y);ctx.lineTo(p.x+p.w*.52,p.y+7);ctx.lineTo(p.x+p.w*.47,p.y+13);ctx.stroke()}
+    if(p.type==='s'){ctx.fillStyle='#ff9a3c';ctx.beginPath();ctx.moveTo(p.x+p.w/2-5,p.y-8);ctx.lineTo(p.x+p.w/2+5,p.y-8);ctx.lineTo(p.x+p.w/2,p.y+6);ctx.fill();ctx.fillStyle='#4fbf5c';ctx.fillRect(p.x+p.w/2-1.5,p.y-14,3,6)}
+  }
+  ctx.globalAlpha=1;
+  for(const it of items){const b=Math.sin(t/300+it.t)*3;ctx.fillStyle='#ffd86b';starShape(it.x,it.y+b,11,t/700);ctx.fillStyle='#fff6';starShape(it.x-2,it.y+b-2,4,0)}
+  if(state!=='menu')rabbit(P.x,P.y,P.face,P.squash,P.vy);
+  for(const q of parts){ctx.globalAlpha=q.life;ctx.fillStyle=q.c;ctx.beginPath();ctx.arc(q.x,q.y,2.5,0,7);ctx.fill()}
+  ctx.globalAlpha=1;ctx.restore();
+  if(state==='menu'){rabbit(W/2-18,H-150+Math.sin(t/250)*-12,1,0,-1);cloud(W/2-40,H-108,80,'#fff','#b9bde6')}
+}
+
+function loop(t){
+  const dt=Math.min(2.5,(t-last)/16.67||1);last=t;
+  if(state==='play')update(dt);
+  draw(t);requestAnimationFrame(loop);
+}
+fit();reset();requestAnimationFrame(loop);
+}
+</script>
+<script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))</script>
+</body>
+</html>
